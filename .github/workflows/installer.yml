@@ -1,8 +1,12 @@
 name: Installer
 
 # Builds the generic installer app, unsigned; packaging and signing happen on the Mac.
-# build.sh starts it when installer/ has changed since the last run; or start it from the Actions tab
+# Runs on a push to main that changes installer/ or this file, or from the Actions tab.
+# build.sh starts it when no passing run has the installer's latest commit
 on:
+  push:
+    branches: [main]
+    paths: [installer/**, .github/workflows/installer.yml]
   workflow_dispatch:
 
 jobs:
