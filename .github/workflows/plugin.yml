@@ -17,6 +17,7 @@ on:
           - SampleRealm-Reese
           - SampleRealm-Sub
           - SampleRealm-Drums
+          - SampleRealm-Meter
       ref:
         description: Branch or commit
         default: main
