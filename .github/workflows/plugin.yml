@@ -12,7 +12,7 @@ on:
         type: choice
         # Your plugin repos; GitHub refuses any other value
         options:
-          - SampleRealm-Reverb
+          - SampleRealm-Farside
           - SampleRealm-Modulate
           - SampleRealm-Reese
           - SampleRealm-Sub
