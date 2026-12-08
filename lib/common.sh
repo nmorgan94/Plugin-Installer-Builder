@@ -304,6 +304,50 @@ fetch_plugin() {
     WINDOWS_PLUGINS_DIR="$PLUGIN_DOWNLOAD_DIR/Windows"
 }
 
+# Pinned, since it is given the API key
+MOONBASE_CLI="@moonbase.sh/cli@0.3.13"
+
+require_moonbase_cli() {
+    command -v npx >/dev/null || die "publishing to Moonbase needs Node.js 20 or later (https://nodejs.org)"
+    [ "$(node -p 'process.versions.node.split(".")[0] >= 20')" = true ] ||
+        die "publishing to Moonbase needs Node.js 20 or later, not $(node --version)"
+}
+
+# Reads MOONBASE_ENDPOINT and MOONBASE_API_KEY from the environment, so the key isn't in the command
+moonbase_cli() { npx --yes "$MOONBASE_CLI" "$@"; }
+
+# Prints the Moonbase product for <bundle-id>, from MOONBASE_PRODUCTS
+moonbase_product() {
+    local pair
+    for pair in ${MOONBASE_PRODUCTS:-}; do
+        case "$pair" in
+            ?*=?*) ;;
+            *) die "MOONBASE_PRODUCTS has \"$pair\", which isn't <bundle-id>=<product-id> with no spaces" ;;
+        esac
+    done
+    for pair in ${MOONBASE_PRODUCTS:-}; do
+        [ "${pair%%=*}" != "$1" ] || { echo "${pair#*=}"; return; }
+    done
+    die "MOONBASE_PRODUCTS has no product for $1. Add $1=<product-id> to it in .env"
+}
+
+require_windows_plugins() {
+    [ -d "$WINDOWS_PLUGINS_DIR" ] || die "Windows plugin builds not found: put them in $WINDOWS_PLUGINS_DIR"
+    compgen -G "$WINDOWS_PLUGINS_DIR/*.vst3" >/dev/null || die "No .vst3 plugins in $WINDOWS_PLUGINS_DIR"
+}
+
+# Sets PRODUCT_NAME, VERSION and BUNDLE_ID from the Windows build, as read_payload_metadata does from the Mac one
+read_windows_metadata() {
+    require_windows_plugins
+    read_info info "$WINDOWS_PLUGINS_DIR"/*.vst3
+}
+
+# Moonbase takes MAJOR.MINOR.PATCH and nothing else
+require_moonbase_version() {
+    [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+        die "Moonbase takes a version as MAJOR.MINOR.PATCH, like 1.2.0, not $1. Change it in the plugin's CMake"
+}
+
 # The flags notarisation requires
 sign_code() {
     codesign --force --sign "$1" --options runtime --timestamp "$2" >&2

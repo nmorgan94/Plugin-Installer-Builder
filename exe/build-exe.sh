@@ -7,18 +7,16 @@ set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/common.sh"
 
-[ -d "$WINDOWS_PLUGINS_DIR" ] || die "Windows plugin builds not found: put them in $WINDOWS_PLUGINS_DIR"
+require_windows_plugins
 
 bundles=()
 for bundle in "$WINDOWS_PLUGINS_DIR"/*; do
-    [ -e "$bundle" ] || continue
     case "$bundle" in
         *.vst3) [ -d "$bundle/Contents/x86_64-win" ] || die "$(basename "$bundle") isn't a 64-bit Windows build" ;;
         *)      die "only VST3 plugins can be installed on Windows, not $(basename "$bundle")" ;;
     esac
     bundles+=("$bundle")
 done
-[ ${#bundles[@]} -gt 0 ] || die "No .vst3 plugins in $WINDOWS_PLUGINS_DIR"
 
 read_info info "${bundles[@]}"
 log "Windows build: $PRODUCT_NAME $VERSION ($BUNDLE_ID)"

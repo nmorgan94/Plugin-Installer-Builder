@@ -44,6 +44,14 @@ Unsigned `--dmg`, `--pkg` and `--exe` builds need no settings. Everything else i
 | `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` | notarisation login, option 1 | `dev@acme-audio.com`, `AB12CD34EF`, `abcd-efgh-ijkl-mnop` |
 | `KEYCHAIN_PROFILE` | notarisation login, option 2 (instead of option 1) | `acme-notary` |
 
+**For `--publish`**, also in `.env`:
+
+| Setting | What it is | Example |
+|---|---|---|
+| `MOONBASE_ENDPOINT` | your Moonbase account's address | `https://acme.moonbase.sh` |
+| `MOONBASE_API_KEY` | an API key with the Products permission, from Account settings > Developer | `mb_...` |
+| `MOONBASE_PRODUCTS` | each plugin's bundle ID and its Moonbase product ID, as `id=product` with no spaces, one plugin from the next by a space | `com.acme.Reverb=acme-reverb com.acme.Delay=acme-delay` |
+
 **Optional overrides**, set in front of a single command rather than in `.env`, so they don't stick:
 
 | Setting | Use with | What it does |
@@ -57,6 +65,25 @@ INSTALLER_APP=installer/build-release/PluginInstaller_artefacts/Release/Acme-Ins
 
 `INSTALLER_BRAND_DIR` isn't one of these: it's a CMake option for building the installer app, see
 Rebranding.
+
+## Release on Moonbase
+
+```bash
+source .env && ./build.sh --plugin Acme-Reverb --dmg --exe --notarize --publish --notes NOTES.md
+./scripts/publish-moonbase.sh --live acme-reverb 1.2.0
+```
+
+`--publish` uploads the installers as a release of the plugin's version that customers can't see yet.
+Check it in Moonbase, then `--live` publishes it, which is what offers the update to every customer.
+
+- A Mac installer is uploaded only once notarized. The `.exe` goes up unsigned.
+- The plugin's version must be `MAJOR.MINOR.PATCH`, like `1.2.0`.
+- A version that already has a release is refused: raise the plugin's version.
+- To build each platform on its own, upload the first with `--publish` and the second with `--publish --add`,
+  which adds to the release already there. Customers get an added installer at once if that release is published.
+- If the upload fails, the installers are kept and the command to upload them again is printed.
+- `--notes <file>` is the release notes.
+- It runs Moonbase's own CLI through `npx`, at the version pinned in `lib/common.sh`.
 
 ## Verify a release
 
@@ -102,6 +129,7 @@ cmake --build --preset release
 - Xcode Command Line Tools and `gh`, signed in (`gh auth login`)
 - To build the `.exe` on Windows instead: Git Bash and `gh`, signed in
 - CMake 3.25+, only to build `installer/` yourself
+- Node.js 20+, only for `--publish`
 - Universal (`x86_64` + `arm64`) plugin binaries; the build refuses anything else
 - A Developer ID Application certificate, for `--notarize`
 - For `--dmg`, Python 3.10+ (`brew install python`; Apple's is too old). The first build installs
