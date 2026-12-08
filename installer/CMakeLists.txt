@@ -74,6 +74,7 @@ string(REGEX REPLACE "[^A-Za-z0-9-]" "" BrandId "${BrandCompany}")
 if(NOT BrandId)
     set(BrandId "Plugin")
 endif()
+string(TOLOWER "com.${BrandId}.installer" BrandBundleId)
 
 # icon.svg is the app icon, else logo.svg, else the OS default
 set(BrandIcon)
@@ -89,7 +90,7 @@ juce_add_gui_app(${PROJECT_NAME}
         COMPANY_NAME
           ${BrandCompany}
         BUNDLE_ID
-          com.${BrandId}.Installer
+          ${BrandBundleId}
         VERSION
           ${PROJECT_VERSION}
         ${BrandIcon}

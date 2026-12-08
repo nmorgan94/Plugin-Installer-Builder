@@ -15,10 +15,12 @@ source .env && ./build.sh --dmg --notarize                          # signed and
 ./build.sh --exe                                                    # Windows installer (unsigned)
 ```
 
-Output goes to `packaging/output/<Product-Name>-<version>-Installer.<dmg|exe>`. A Mac build gets that plain
+Output goes to `packaging/output/<Product-Name>-<version>-macOS.dmg` and `-Windows.exe`. A Mac build gets that plain
 name only once notarised and stapled; otherwise it ends in `-unsigned` or `-not-notarized`. The .exe
 always has the plain name. The name, version and
-bundle ID are read from the plugin bundles, so change them in the plugin's CMake.
+bundle ID are read from the plugin bundles, so change them in the plugin's CMake. The bundle ID must be
+`com.<vendor>.<name>` in lower case with no spaces, e.g. `com.acme.reverb`: JUCE's default has capitals, so set
+`BUNDLE_ID`. A Windows build is given that ID, and building both installers stops if the Mac build's differs.
 
 The installer app comes from this repo's latest successful Installer CI run on `main`, unless you
 point the build at your own (see Settings). If `installer/` has changed since that run, or its files
@@ -30,6 +32,22 @@ plugin bundles and write the `.exe`. For debugging, `<app>/Contents/MacOS/<name>
 ./build.sh --pkg [--notarize]   # .pkg; notarising needs a Developer ID Installer certificate
 ./build.sh --help               # all options, and how to run each stage on its own
 ```
+
+### A build from the plugin's CI
+
+```bash
+./build.sh --plugin Acme-Reverb --dmg --exe   # in place of copying into packaging/input/
+```
+
+`--plugin <repo>` packages the build that repo's own CI made of its `main`. Nothing is built here. It waits for
+a run still going, and stops if the run failed or there is none. The repo, under the same GitHub owner as this
+one, needs:
+
+- a workflow file named `ci.yml` that runs for the commit on `main`;
+- on success, the files `<Anything>-macOS.tar.gz` (the `.vst3` and `.component` at its top level) and
+  `<Anything>-Windows.tar.gz` (the `.vst3`), each uploaded as it is, not zipped.
+
+GitHub keeps those files for as long as the workflow says. Once they have expired, run the plugin's CI again.
 
 ## Settings
 
@@ -50,7 +68,7 @@ Unsigned `--dmg`, `--pkg` and `--exe` builds need no settings. Everything else i
 |---|---|---|
 | `MOONBASE_ENDPOINT` | your Moonbase account's address | `https://acme.moonbase.sh` |
 | `MOONBASE_API_KEY` | an API key with the Products permission, from Account settings > Developer | `mb_...` |
-| `MOONBASE_PRODUCTS` | each plugin's bundle ID and its Moonbase product ID, as `id=product` with no spaces, one plugin from the next by a space | `com.acme.Reverb=acme-reverb com.acme.Delay=acme-delay` |
+| `MOONBASE_PRODUCTS` | each plugin's bundle ID and its Moonbase product ID, as `id=product` with no spaces, one plugin from the next by a space | `com.acme.reverb=acme-reverb com.acme.delay=acme-delay` |
 
 **Optional overrides**, set in front of a single command rather than in `.env`, so they don't stick:
 
@@ -70,13 +88,13 @@ Rebranding.
 
 ```bash
 source .env && ./build.sh --plugin Acme-Reverb --dmg --exe --notarize --publish --notes NOTES.md
-./scripts/publish-moonbase.sh --live acme-reverb 1.2.0
 ```
 
 `--publish` uploads the installers as a release of the plugin's version that customers can't see yet.
-Check it in Moonbase, then `--live` publishes it, which is what offers the update to every customer.
+Check it in Moonbase and publish it there, which is what offers the update to every customer.
 
-- A Mac installer is uploaded only once notarized. The `.exe` goes up unsigned.
+- A Mac installer is uploaded only once notarized: its stapled ticket is checked, so it is uploaded from a Mac.
+  The `.exe` goes up unsigned.
 - The plugin's version must be `MAJOR.MINOR.PATCH`, like `1.2.0`.
 - A version that already has a release is refused: raise the plugin's version.
 - To build each platform on its own, upload the first with `--publish` and the second with `--publish --add`,
@@ -108,7 +126,7 @@ Everything is optional; anything missing falls back to a neutral dark look.
 
 `brand.json` keys:
 
-- `company`: names the app `<company>-Installer`, ID `com.<company>.Installer` (default `Plugin`)
+- `company`: names the app `<company>-Installer`, ID `com.<company>.installer` in lower case (default `Plugin`)
 - `colours`, each `#rrggbb`: `background`, `panel` (left panel), `line`, `text`, `mutedText`,
   `accent` (buttons, tick boxes), `onAccent` (text and ticks on the accent, default white),
   `accentText` (category, links), `highlight` ("Update from")

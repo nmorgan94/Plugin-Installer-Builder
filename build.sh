@@ -23,16 +23,16 @@ usage() {
     echo "  --dmg              Build a .dmg disk image"
     echo "  --exe              Build a Windows .exe installer; can go with --pkg or --dmg"
     echo "  --notarize         Sign and notarize the Mac output (distribution)"
-    echo "  --plugin <repo>    Build the plugin repo's main in CI (Build Plugin workflow) and"
-    echo "                     package that, instead of packaging/input/"
+    echo "  --plugin <repo>    Package the build the plugin repo's own CI made of its main,"
+    echo "                     instead of packaging/input/"
     echo "  --publish          Upload the installers to Moonbase as a release customers can't see yet;"
-    echo "                     scripts/publish-moonbase.sh --live then publishes it"
+    echo "                     publish it in Moonbase"
     echo "  --add              With --publish, add the installers to a release already uploaded, as when"
     echo "                     each platform is built on its own"
     echo "  --notes <file>     The release notes, with --publish"
     echo ""
     echo "The product name, version and bundle ID are read from the plugin bundles."
-    echo "Output: packaging/output/<Product-Name>-<version>-Installer.<ext>; Mac output ends -unsigned without --notarize, -not-notarized until stapled."
+    echo "Output: packaging/output/<Product-Name>-<version>-<macOS|Windows>.<ext>; Mac output ends -unsigned without --notarize, -not-notarized until stapled."
     echo ""
     echo "A notarized .pkg needs a Developer ID Installer certificate."
     echo "A notarized .dmg needs only a Developer ID Application certificate,"
@@ -46,7 +46,6 @@ usage() {
     echo "  exe/build-exe.sh"
     echo "  scripts/notarize.sh <artifact>"
     echo "  scripts/publish-moonbase.sh [--add] [--notes <file>] <product-id> <version> <installer>..."
-    echo "  scripts/publish-moonbase.sh --live <product-id> <version>"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -176,10 +175,13 @@ if [ -n "$MAC_FORMAT" ]; then
 
     # Both installers are one release, so stop before signing if the builds differ
     if [ "$BUILD_EXE" = true ]; then
-        MAC_BUILD="$PRODUCT_NAME $VERSION ($BUNDLE_ID)"
+        MAC_BUILD="$PRODUCT_NAME $VERSION"
+        MAC_BUNDLE_ID="$BUNDLE_ID"
         read_windows_metadata
-        WINDOWS_BUILD="$PRODUCT_NAME $VERSION ($BUNDLE_ID)"
-        [ "$MAC_BUILD" = "$WINDOWS_BUILD" ] || die "the Mac build is $MAC_BUILD but the Windows build is $WINDOWS_BUILD"
+        [ "$MAC_BUILD" = "$PRODUCT_NAME $VERSION" ] ||
+            die "the Mac build is $MAC_BUILD but the Windows build is $PRODUCT_NAME $VERSION"
+        [ "$MAC_BUNDLE_ID" = "$BUNDLE_ID" ] ||
+            die "the Mac build's bundle ID is $MAC_BUNDLE_ID, but a Windows build is given $BUNDLE_ID (com.<vendor>.<name>, lower case). Set the plugin's BUNDLE_ID to it"
     fi
 
     if [ "$NOTARIZE" = true ]; then
@@ -231,8 +233,7 @@ if [ "$PUBLISH" = true ]; then
         log " $(printf ' %q' "${UPLOAD[@]}")"
         exit 1
     fi
-    RESULTS+=("🚀 Moonbase: $RELEASE_PRODUCT $RELEASE_VERSION uploaded, not yet published"
-        "   To publish: scripts/publish-moonbase.sh --live $RELEASE_PRODUCT $RELEASE_VERSION")
+    RESULTS+=("🚀 Moonbase: $RELEASE_PRODUCT $RELEASE_VERSION uploaded. Publish it in Moonbase")
 fi
 
 echo ""

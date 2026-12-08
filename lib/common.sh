@@ -134,13 +134,16 @@ read_payload_metadata() {
     read_info info "$PAYLOAD_VST3_DIR"/*.vst3 "$PAYLOAD_COMPONENTS_DIR"/*.component
 }
 
-# <output>/<Product-Name>-<version>-Installer-<unsigned|not-notarized>.<ext>; pass the signing
+# <output>/<Product-Name>-<version>-<macOS|Windows>-<unsigned|not-notarized>.<ext>; pass the signing
 # identity, empty if unsigned. notarize.sh gives the plain name once stapled
 artifact_path() {
-    local suffix="-not-notarized"
+    local platform=macOS suffix="-not-notarized"
     [ -n "$2" ] || suffix="-unsigned"
-    [ "$1" != exe ] || suffix=""  # Never signed, so nothing to tell apart, and users see the name
-    printf '%s/%s-%s-Installer%s.%s' "$OUTPUT_DIR" "${PRODUCT_NAME// /-}" "$VERSION" "$suffix" "$1"
+    if [ "$1" = exe ]; then
+        platform=Windows
+        suffix=""  # Never signed, so nothing to tell apart, and users see the name
+    fi
+    printf '%s/%s-%s-%s%s.%s' "$OUTPUT_DIR" "${PRODUCT_NAME// /-}" "$VERSION" "$platform" "$suffix" "$1"
 }
 
 require_gh() {
@@ -151,29 +154,34 @@ require_gh() {
 gh_repo() { (cd "$REPO_ROOT" && gh "$@"); }
 gh_api() { gh_repo api "$@"; }
 
+# Prints the ID of <run>'s <platform> upload in the owner's <repo>, or nothing if it has none left.
+# {repo} is this repo
+run_artifact() {
+    gh_api "repos/{owner}/$1/actions/runs/$2/artifacts" \
+        --jq "[.artifacts[] | select((.name | endswith(\"-$3.tar.gz\")) and (.expired | not))][0].id // empty"
+}
+
 # CI uploads are bare .tar.gz files, not zipped
 download_artifact() {
-    local artifact="$1" dir="$2"
+    local repo="$1" artifact="$2" dir="$3"
     rm -rf "$dir.partial"
     mkdir -p "$dir.partial"
-    gh_api "repos/{owner}/{repo}/actions/artifacts/$artifact/zip" | tar -xzf - -C "$dir.partial" || return 1
+    gh_api "repos/{owner}/$repo/actions/artifacts/$artifact/zip" | tar -xzf - -C "$dir.partial" || return 1
     mv "$dir.partial" "$dir"
 }
 
-# Starts <workflow> on main and waits for it to pass; sets WORKFLOW_RUN. <title> picks out the new
-# run, any if empty
+# Starts <workflow> on main and waits for it to pass; sets WORKFLOW_RUN
 run_workflow() {
-    local workflow="$1" what="$2" title="$3" before run="" conclusion=""
-    shift 3
+    local workflow="$1" what="$2" before run="" conclusion=""
     before="$(gh_api "repos/{owner}/{repo}/actions/workflows/$workflow/runs?per_page=1" --jq '.workflow_runs[0].id // 0')" ||
         die "couldn't list the $workflow runs (try: gh auth login)"
-    gh_repo workflow run "$workflow" --ref main "$@" >&2 || die "couldn't start a CI build of $what"
+    gh_repo workflow run "$workflow" --ref main >&2 || die "couldn't start a CI build of $what"
 
     # GitHub takes a few seconds to list a new run; a failed check just tries again
     for _ in $(seq 20); do
         sleep 3
         run="$(gh_api "repos/{owner}/{repo}/actions/workflows/$workflow/runs?per_page=10" \
-            --jq "[.workflow_runs[] | select(.id > $before and (\"$title\" == \"\" or .display_title == \"$title\"))][0].id // empty")" ||
+            --jq "[.workflow_runs[] | select(.id > $before)][0].id // empty")" ||
             run=""
         [ -z "$run" ] || break
     done
@@ -228,7 +236,7 @@ find_installer_run() {
     fi
 
     if [ -z "$run" ]; then
-        run_workflow installer.yml "the installer" ""
+        run_workflow installer.yml "the installer"
         run="$WORKFLOW_RUN"
     fi
 
@@ -248,12 +256,11 @@ fetch_installer() {
 
     dir="$INSTALLER_CACHE_DIR/$INSTALLER_RUN/$platform"
     if [ ! -d "$dir" ]; then
-        artifact="$(gh_api "repos/{owner}/{repo}/actions/runs/$INSTALLER_RUN/artifacts" \
-            --jq ".artifacts[] | select(.name == \"Installer-$platform.tar.gz\" and (.expired | not)) | .id")"
+        artifact="$(run_artifact "{repo}" "$INSTALLER_RUN" "$platform")"
         [ -n "$artifact" ] || die "Installer CI run $INSTALLER_RUN has no $platform installer"
 
         log "Downloading the $platform installer from Installer CI run $INSTALLER_RUN..."
-        download_artifact "$artifact" "$dir" || die "couldn't download the $platform installer"
+        download_artifact "{repo}" "$artifact" "$dir" || die "couldn't download the $platform installer"
     fi
 
     # By type, so the name lives only in installer/CMakeLists.txt
@@ -262,41 +269,49 @@ fetch_installer() {
     echo "${found[0]}"
 }
 
-# Prints "<artifact> <run>": the newest CI build of <repo> <platform> <commit>
-plugin_artifact() {
-    gh_api "repos/{owner}/{repo}/actions/artifacts?name=$1-$2-${3:0:12}.tar.gz" \
-        --jq '[.artifacts[] | select(.expired | not)][0] // empty | "\(.id) \(.workflow_run.id)"'
+# The plugin repo's own workflow, which builds and checks every commit
+PLUGIN_CI_WORKFLOW="ci.yml"
+PLUGIN_CI_CHECK_EVERY_SECONDS=30
+PLUGIN_CI_CHECKS=120
+
+# Prints "<run> <status> <conclusion> <url>" for <repo>'s newest CI run of <commit>
+plugin_ci_run() {
+    gh_api "repos/{owner}/$1/actions/workflows/$PLUGIN_CI_WORKFLOW/runs?head_sha=$2&per_page=1" \
+        --jq '.workflow_runs[0] // empty | "\(.id) \(.status) \(.conclusion) \(.html_url)"'
 }
 
-# Downloads <repo>'s main from CI for each platform, building it if needed
-# Sets PLUGIN_COMMIT, MAC_PLUGINS_DIR, WINDOWS_PLUGINS_DIR and PLUGIN_DOWNLOAD_DIR
+# Downloads the build <repo>'s own CI made of its main, for each platform.
+# Sets MAC_PLUGINS_DIR, WINDOWS_PLUGINS_DIR and PLUGIN_DOWNLOAD_DIR
 fetch_plugin() {
-    local repo="$1" platform missing=() platforms found
+    local repo="$1" platform commit found run status conclusion url artifact
     shift
     require_gh
     [[ "$repo" =~ ^[A-Za-z0-9._-]+$ ]] || die "not a repo name: $repo"
 
-    PLUGIN_COMMIT="$(gh_api "repos/{owner}/$repo/commits/main" --jq .sha)" ||
+    commit="$(gh_api "repos/{owner}/$repo/commits/main" --jq .sha)" ||
         die "couldn't find $repo's main branch on GitHub"
-    log "$repo main is at ${PLUGIN_COMMIT:0:12}"
+    log "$repo main is at ${commit:0:12}"
 
-    for platform in "$@"; do
-        [ -n "$(plugin_artifact "$repo" "$platform" "$PLUGIN_COMMIT")" ] || missing+=("$platform")
+    for _ in $(seq "$PLUGIN_CI_CHECKS"); do
+        found="$(plugin_ci_run "$repo" "$commit")" ||
+            die "couldn't list $repo's CI runs. It needs a .github/workflows/$PLUGIN_CI_WORKFLOW, and gh needs access (gh auth login)"
+        [ -n "$found" ] ||
+            die "$repo's CI ($PLUGIN_CI_WORKFLOW) has no run of ${commit:0:12}. Start one from $repo: gh workflow run $PLUGIN_CI_WORKFLOW"
+        read -r run status conclusion url <<< "$found"
+        [ "$status" != completed ] || break
+        log "Waiting for $repo's CI run $run..."
+        sleep "$PLUGIN_CI_CHECK_EVERY_SECONDS"
     done
-
-    if [ ${#missing[@]} -gt 0 ]; then
-        platforms="${missing[0]}"
-        [ ${#missing[@]} -eq 1 ] || platforms=both
-        run_workflow plugin.yml "$repo (${missing[*]})" "Build $repo $PLUGIN_COMMIT" \
-            -f repo="$repo" -f ref="$PLUGIN_COMMIT" -f platforms="$platforms"
-    fi
+    [ "$status" = completed ] || die "$repo's CI run $run is still going. Try again when it has finished"
+    [ "$conclusion" = success ] || die "$repo's CI run $run didn't pass ($conclusion): $url"
 
     PLUGIN_DOWNLOAD_DIR="$(mktemp -d)"
     for platform in "$@"; do
-        found="$(plugin_artifact "$repo" "$platform" "$PLUGIN_COMMIT")"
-        [ -n "$found" ] || die "no $platform build of $repo ${PLUGIN_COMMIT:0:12} in CI"
-        log "Downloading the $platform build from CI run ${found#* }..."
-        download_artifact "${found% *}" "$PLUGIN_DOWNLOAD_DIR/$platform" ||
+        artifact="$(run_artifact "$repo" "$run" "$platform")" || die "couldn't list the files of $repo's CI run $run"
+        [ -n "$artifact" ] ||
+            die "$repo's CI run $run has no $platform build to download. If it has expired, run it again from $repo: gh workflow run $PLUGIN_CI_WORKFLOW"
+        log "Downloading the $platform build from $repo's CI run $run..."
+        download_artifact "$repo" "$artifact" "$PLUGIN_DOWNLOAD_DIR/$platform" ||
             die "couldn't download $repo's $platform build"
     done
     # Both, even if one wasn't fetched, so it never mixes with packaging/input/

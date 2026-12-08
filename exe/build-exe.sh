@@ -21,13 +21,6 @@ done
 read_info info "${bundles[@]}"
 log "Windows build: $PRODUCT_NAME $VERSION ($BUNDLE_ID)"
 
-# It names the Apps & Features entry, so must match the Mac bundle ID
-for bundle in "${bundles[@]}"; do
-    mac_id="$(plist_get "$MAC_PLUGINS_DIR/$(basename "$bundle")/Contents/Info.plist" CFBundleIdentifier)"
-    [ -z "$mac_id" ] || [ "$mac_id" = "$BUNDLE_ID" ] ||
-        die "the Mac build's bundle ID is $mac_id, but the Windows build gives $BUNDLE_ID (com.<vendor>.<name>)"
-done
-
 find_installer_exe
 
 OUT_EXE="$(artifact_path exe "")"

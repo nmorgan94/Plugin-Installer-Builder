@@ -153,9 +153,9 @@ juce::Result Manifest::fromBundles (const juce::Array<juce::File>& bundleFiles, 
     if (m.name.isEmpty() || m.vendor.isEmpty())
         return juce::Result::fail ("couldn't find the plugin's name and vendor");
 
-    // Windows builds have no Info.plist: use JUCE's default, com.<company>.<name>
+    // Windows builds have no Info.plist
     if (m.bundleId.isEmpty())
-        m.bundleId = "com." + m.vendor.removeCharacters (" ") + "." + m.name.removeCharacters (" ");
+        m.bundleId = ("com." + m.vendor + "." + m.name).removeCharacters (" ").toLowerCase();
 
     m.product = m.name.startsWith (m.vendor) ? m.name : m.vendor + " " + m.name;
 
