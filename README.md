@@ -62,7 +62,7 @@ Unsigned `--dmg`, `--pkg` and `--exe` builds need no settings. Everything else i
 | `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` | notarisation login, option 1 | `dev@acme-audio.com`, `AB12CD34EF`, `abcd-efgh-ijkl-mnop` |
 | `KEYCHAIN_PROFILE` | notarisation login, option 2 (instead of option 1) | `acme-notary` |
 
-**For `--publish`**, also in `.env`:
+**For `--upload`**, also in `.env`:
 
 | Setting | What it is | Example |
 |---|---|---|
@@ -87,17 +87,17 @@ Rebranding.
 ## Release on Moonbase
 
 ```bash
-source .env && ./build.sh --plugin Acme-Reverb --dmg --exe --notarize --publish --notes NOTES.md
+source .env && ./build.sh --plugin Acme-Reverb --dmg --exe --notarize --upload --notes NOTES.md
 ```
 
-`--publish` uploads the installers as a release of the plugin's version that customers can't see yet.
+`--upload` uploads the installers as a release of the plugin's version that customers can't see yet.
 Check it in Moonbase and publish it there, which is what offers the update to every customer.
 
 - A Mac installer is uploaded only once notarized: its stapled ticket is checked, so it is uploaded from a Mac.
   The `.exe` goes up unsigned.
 - The plugin's version must be `MAJOR.MINOR.PATCH`, like `1.2.0`.
 - A version that already has a release is refused: raise the plugin's version.
-- To build each platform on its own, upload the first with `--publish` and the second with `--publish --add`,
+- To build each platform on its own, upload the first with `--upload` and the second with `--upload --add`,
   which adds to the release already there. Customers get an added installer at once if that release is published.
 - If the upload fails, the installers are kept and the command to upload them again is printed.
 - `--notes <file>` is the release notes.
@@ -147,7 +147,7 @@ cmake --build --preset release
 - Xcode Command Line Tools and `gh`, signed in (`gh auth login`)
 - To build the `.exe` on Windows instead: Git Bash and `gh`, signed in
 - CMake 3.25+, only to build `installer/` yourself
-- Node.js 20+, only for `--publish`
+- Node.js 20+, only for `--upload`
 - Universal (`x86_64` + `arm64`) plugin binaries; the build refuses anything else
 - A Developer ID Application certificate, for `--notarize`
 - For `--dmg`, Python 3.10+ (`brew install python`; Apple's is too old). The first build installs

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Upload installers to Moonbase as a release customers can't see until it is published in Moonbase:
-#   ./scripts/publish-moonbase.sh [--notes NOTES.md] acme-reverb 1.2.0 packaging/output/Acme-Reverb-1.2.0-macOS.dmg ...
-#   ./scripts/publish-moonbase.sh --add acme-reverb 1.2.0 packaging/output/Acme-Reverb-1.2.0-Windows.exe
+#   ./scripts/upload-moonbase.sh [--notes NOTES.md] acme-reverb 1.2.0 packaging/output/Acme-Reverb-1.2.0-macOS.dmg ...
+#   ./scripts/upload-moonbase.sh --add acme-reverb 1.2.0 packaging/output/Acme-Reverb-1.2.0-Windows.exe
 # --add puts the installers into a release already uploaded, as when each platform is built on its own.
 # Customers get them at once if that release is already published.
 # Env, required: MOONBASE_ENDPOINT, MOONBASE_API_KEY

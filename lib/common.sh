@@ -323,9 +323,9 @@ fetch_plugin() {
 MOONBASE_CLI="@moonbase.sh/cli@0.3.13"
 
 require_moonbase_cli() {
-    command -v npx >/dev/null || die "publishing to Moonbase needs Node.js 20 or later (https://nodejs.org)"
+    command -v npx >/dev/null || die "uploading to Moonbase needs Node.js 20 or later (https://nodejs.org)"
     [ "$(node -p 'process.versions.node.split(".")[0] >= 20')" = true ] ||
-        die "publishing to Moonbase needs Node.js 20 or later, not $(node --version)"
+        die "uploading to Moonbase needs Node.js 20 or later, not $(node --version)"
 }
 
 # Reads MOONBASE_ENDPOINT and MOONBASE_API_KEY from the environment, so the key isn't in the command
