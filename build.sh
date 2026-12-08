@@ -198,14 +198,14 @@ if [ -n "$MAC_FORMAT" ]; then
     fi
 
     FINAL_ARTIFACT="$("$SCRIPT_DIR/$MAC_FORMAT/build-$MAC_FORMAT.sh" "${SIGN_ARGS[@]}")"
-    STATUS="Signed & Notarized: No (unsigned build)"
+    STATUS="unsigned"
 
     if [ "$NOTARIZE" = true ]; then
         FINAL_ARTIFACT="$("$SCRIPT_DIR/scripts/notarize.sh" "$FINAL_ARTIFACT")"
-        STATUS="Signed & Notarized: Yes"
+        STATUS="signed and notarized"
     fi
 
-    RESULTS+=("📦 Package: $FINAL_ARTIFACT" "🔐 $STATUS")
+    RESULTS+=("  $FINAL_ARTIFACT ($STATUS)")
     INSTALLERS+=("$FINAL_ARTIFACT")
     rm -rf "$PAYLOAD_DIR"
 fi
@@ -217,7 +217,7 @@ if [ "$BUILD_EXE" = true ]; then
     fi
 
     EXE_ARTIFACT="$("$SCRIPT_DIR/exe/build-exe.sh")"
-    RESULTS+=("📦 Package: $EXE_ARTIFACT" "🔐 Signed: No (Windows signing isn't supported yet)")
+    RESULTS+=("  $EXE_ARTIFACT (unsigned)")
     INSTALLERS+=("$EXE_ARTIFACT")
 fi
 
@@ -233,9 +233,9 @@ if [ "$PUBLISH" = true ]; then
         log " $(printf ' %q' "${UPLOAD[@]}")"
         exit 1
     fi
-    RESULTS+=("🚀 Moonbase: $RELEASE_PRODUCT $RELEASE_VERSION uploaded. Publish it in Moonbase")
+    RESULTS+=("Uploaded $RELEASE_PRODUCT $RELEASE_VERSION to Moonbase. Publish it there.")
 fi
 
 echo ""
-echo "✅ Build complete!"
+echo "Built:"
 printf '%s\n' "${RESULTS[@]}"
