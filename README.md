@@ -62,13 +62,18 @@ Unsigned `--dmg`, `--pkg` and `--exe` builds need no settings. Everything else i
 | `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` | notarisation login, option 1 | `dev@acme-audio.com`, `AB12CD34EF`, `abcd-efgh-ijkl-mnop` |
 | `KEYCHAIN_PROFILE` | notarisation login, option 2 (instead of option 1) | `acme-notary` |
 
-**For `--upload`**, also in `.env`:
+**For `./upload.sh`**, also in `.env`:
 
-| Setting | What it is | Example |
-|---|---|---|
-| `MOONBASE_ENDPOINT` | your Moonbase account's address | `https://acme.moonbase.sh` |
-| `MOONBASE_API_KEY` | an API key with the Products permission, from Account settings > Developer | `mb_...` |
-| `MOONBASE_PRODUCTS` | each plugin's bundle ID and its Moonbase product ID, as `id=product` with no spaces, one plugin from the next by a space | `com.acme.reverb=acme-reverb com.acme.delay=acme-delay` |
+| Setting | Needed for | What it is | Example |
+|---|---|---|---|
+| `MOONBASE_ENDPOINT` | `--moonbase` | your Moonbase account's address | `https://acme.moonbase.sh` |
+| `MOONBASE_API_KEY` | `--moonbase` | an API key with the Products permission, from Account settings > Developer | `mb_...` |
+| `MOONBASE_PRODUCTS` | `--moonbase` | each plugin's bundle ID and its Moonbase product ID, as `id=product` with no spaces, one plugin from the next by a space | `com.acme.reverb=acme-reverb com.acme.delay=acme-delay` |
+| `S3_INSTALLERS` | `--s3` | where installers go: each lands in `macOS/` or `Windows/` under it | `s3://acme-files/plugins` |
+| `S3_DEMOS` | `--demo` | where a web demo's folder goes | `s3://acme-files/demos` |
+| `S3_CLOUDFRONT` | optional | the ID of a CloudFront distribution in front of the bucket | `E1ABCDEFGHIJKL` |
+
+Signing in to AWS is the `aws` CLI's own and is never in `.env`.
 
 **Optional overrides**, set in front of a single command rather than in `.env`, so they don't stick:
 
@@ -84,24 +89,51 @@ INSTALLER_APP=installer/build-release/PluginInstaller_artefacts/Release/Acme-Ins
 `INSTALLER_BRAND_DIR` isn't one of these: it's a CMake option for building the installer app, see
 Rebranding.
 
-## Release on Moonbase
+## Upload a release
 
 ```bash
-source .env && ./build.sh --plugin Acme-Reverb --dmg --exe --notarize --upload --notes NOTES.md
+source .env
+./build.sh --plugin Acme-Reverb --dmg --exe --notarize
+./upload.sh --moonbase --s3 --demo --dry-run   # shows what would go where
+./upload.sh --moonbase --s3 --demo
 ```
 
-`--upload` uploads the installers as a release of the plugin's version that customers can't see yet.
-Check it in Moonbase and publish it there, which is what offers the update to every customer.
+`upload.sh` uploads the installers `build.sh` built last, to each place its flags name, Moonbase first.
+Everything is checked before anything is uploaded. If one place fails it stops there, so no place gets a build
+another refused, and prints the command that carries on.
 
 - A Mac installer is uploaded only once notarized: its stapled ticket is checked, so it is uploaded from a Mac.
   The `.exe` goes up unsigned.
+- `./upload.sh --help` lists the options.
+
+### Moonbase
+
+`--moonbase` uploads the installers as a release of the plugin's version that customers can't see yet.
+Check it in Moonbase and publish it there, which is what offers the update to every customer.
+
 - The plugin's version must be `MAJOR.MINOR.PATCH`, like `1.2.0`.
-- A version that already has a release is refused: raise the plugin's version.
-- To build each platform on its own, upload the first with `--upload` and the second with `--upload --add`,
-  which adds to the release already there. Customers get an added installer at once if that release is published.
-- If the upload fails, the installers are kept and the command to upload them again is printed.
+- A version that already has a release is refused: raise the plugin's version, or pass `--add`.
+- `--add` adds to the release already there, as when each platform is built on its own. An installer with the
+  same name replaces the one there. Customers get it at once if that release is published.
 - `--notes <file>` is the release notes.
 - It runs Moonbase's own CLI through `npx`, at the version pinned in `lib/common.sh`.
+
+### S3
+
+`--s3` copies each installer, under its own name, to `macOS/` or `Windows/` in `S3_INSTALLERS`. A file already
+there is replaced.
+
+`--demo` copies the plugin's web demo to `S3_DEMOS`, for a build made with `--plugin`. It takes the demo that
+repo's own CI made of the commit the installers were built from, so the repo needs:
+
+- a workflow file named `wasm.yml` that runs for the commit on `main`;
+- on success, one upload: the demo's folder, under the name it has in `S3_DEMOS`.
+
+Files already there are replaced, and none are removed.
+
+With `S3_CLOUDFRONT` set, the distribution is told to drop its copies of what was just uploaded (an
+invalidation), so a replaced file shows at once. It takes each file's path to be its key in the bucket. If that
+step fails the upload still stands, and the command to run it again is printed.
 
 ## Verify a release
 
@@ -147,7 +179,8 @@ cmake --build --preset release
 - Xcode Command Line Tools and `gh`, signed in (`gh auth login`)
 - To build the `.exe` on Windows instead: Git Bash and `gh`, signed in
 - CMake 3.25+, only to build `installer/` yourself
-- Node.js 20+, only for `--upload`
+- Node.js 20+, only for `./upload.sh --moonbase`
+- The AWS CLI, signed in, only for `./upload.sh --s3` and `--demo`
 - Universal (`x86_64` + `arm64`) plugin binaries; the build refuses anything else
 - A Developer ID Application certificate, for `--notarize`
 - For `--dmg`, Python 3.10+ (`brew install python`; Apple's is too old). The first build installs

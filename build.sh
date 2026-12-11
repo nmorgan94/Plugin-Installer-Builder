@@ -10,13 +10,11 @@ NOTARIZE=false
 MAC_FORMAT=""  # pkg or dmg
 BUILD_EXE=false
 PLUGIN_REPO=""
-UPLOAD=false
-ADD_TO_RELEASE=false
-NOTES_FILE=""
+PLUGIN_COMMIT=""
 
 usage() {
-    echo "Usage: $0 [--plugin <repo>] (--pkg | --dmg) [--exe] [--notarize] [--upload [--add] [--notes <file>]]"
-    echo "       $0 [--plugin <repo>] --exe [--upload [--add] [--notes <file>]]"
+    echo "Usage: $0 [--plugin <repo>] (--pkg | --dmg) [--exe] [--notarize]"
+    echo "       $0 [--plugin <repo>] --exe"
     echo ""
     echo "Options:"
     echo "  --pkg              Build a .pkg installer"
@@ -25,14 +23,10 @@ usage() {
     echo "  --notarize         Sign and notarize the Mac output (distribution)"
     echo "  --plugin <repo>    Package the build the plugin repo's own CI made of its main,"
     echo "                     instead of packaging/input/"
-    echo "  --upload           Upload the installers to Moonbase as a release customers can't see yet;"
-    echo "                     publish it in Moonbase"
-    echo "  --add              With --upload, add the installers to a release already uploaded, as when"
-    echo "                     each platform is built on its own"
-    echo "  --notes <file>     The release notes, with --upload"
     echo ""
     echo "The product name, version and bundle ID are read from the plugin bundles."
     echo "Output: packaging/output/<Product-Name>-<version>-<macOS|Windows>.<ext>; Mac output ends -unsigned without --notarize, -not-notarized until stapled."
+    echo "./upload.sh uploads what was built last."
     echo ""
     echo "A notarized .pkg needs a Developer ID Installer certificate."
     echo "A notarized .dmg needs only a Developer ID Application certificate,"
@@ -46,6 +40,7 @@ usage() {
     echo "  exe/build-exe.sh"
     echo "  scripts/notarize.sh <artifact>"
     echo "  scripts/upload-moonbase.sh [--add] [--notes <file>] <product-id> <version> <installer>..."
+    echo "  scripts/upload-s3.sh [--dry-run] [--demo <repo> [--commit <sha>]] [<installer>...]"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -67,19 +62,6 @@ while [[ $# -gt 0 ]]; do
         --plugin)
             [ -n "${2:-}" ] || die "--plugin needs a repo name, e.g. --plugin Acme-Reverb"
             PLUGIN_REPO="$2"
-            shift 2
-            ;;
-        --upload)
-            UPLOAD=true
-            shift
-            ;;
-        --add)
-            ADD_TO_RELEASE=true
-            shift
-            ;;
-        --notes)
-            [ -n "${2:-}" ] || die "--notes needs a file, e.g. --notes NOTES.md"
-            NOTES_FILE="$2"
             shift 2
             ;;
         -h|--help)
@@ -124,26 +106,8 @@ if [ "$NOTARIZE" = true ]; then
     require_env "${REQUIRED[@]}"
 fi
 
-if [ "$UPLOAD" = true ]; then
-    [ -z "$MAC_FORMAT" ] || [ "$NOTARIZE" = true ] ||
-        die "--upload needs --notarize: a Mac installer is released only once notarized."
-    require_env MOONBASE_ENDPOINT MOONBASE_API_KEY MOONBASE_PRODUCTS
-    require_moonbase_cli
-fi
-
-[ "$ADD_TO_RELEASE" = false ] || [ "$UPLOAD" = true ] || die "--add is for --upload."
-
-if [ -n "$NOTES_FILE" ]; then
-    [ "$UPLOAD" = true ] || die "--notes is the release notes for --upload."
-    [ -f "$NOTES_FILE" ] || die "Release notes not found: $NOTES_FILE"
-fi
-
-# Sets RELEASE_PRODUCT and RELEASE_VERSION from the bundles just read
-find_release() {
-    RELEASE_PRODUCT="$(moonbase_product "$BUNDLE_ID")" || exit 1
-    require_moonbase_version "$VERSION"
-    RELEASE_VERSION="$VERSION"
-}
+# So a build that fails leaves nothing for upload.sh
+rm -f "$LAST_BUILD"
 
 # After the settings checks, so a missing one doesn't wait for a CI build first
 if [ -n "$PLUGIN_REPO" ]; then
@@ -166,12 +130,7 @@ INSTALLERS=()
 if [ -n "$MAC_FORMAT" ]; then
     "$SCRIPT_DIR/scripts/stage-payload.sh" >/dev/null
 
-    if [ "$UPLOAD" = true ] || [ "$BUILD_EXE" = true ]; then
-        read_payload_metadata
-    fi
-
-    # Before signing, so a plugin with no Moonbase product stops here
-    [ "$UPLOAD" = false ] || find_release
+    read_payload_metadata
 
     # Both installers are one release, so stop before signing if the builds differ
     if [ "$BUILD_EXE" = true ]; then
@@ -211,30 +170,21 @@ if [ -n "$MAC_FORMAT" ]; then
 fi
 
 if [ "$BUILD_EXE" = true ]; then
-    if [ "$UPLOAD" = true ] && [ -z "$MAC_FORMAT" ]; then
-        read_windows_metadata
-        find_release
-    fi
+    [ -n "$MAC_FORMAT" ] || read_windows_metadata
 
     EXE_ARTIFACT="$("$SCRIPT_DIR/exe/build-exe.sh")"
     RESULTS+=("  $EXE_ARTIFACT (unsigned)")
     INSTALLERS+=("$EXE_ARTIFACT")
 fi
 
-if [ "$UPLOAD" = true ]; then
-    UPLOAD_COMMAND=(scripts/upload-moonbase.sh)
-    [ "$ADD_TO_RELEASE" = false ] || UPLOAD_COMMAND+=(--add)
-    [ -z "$NOTES_FILE" ] || UPLOAD_COMMAND+=(--notes "$NOTES_FILE")
-    UPLOAD_COMMAND+=("$RELEASE_PRODUCT" "$RELEASE_VERSION" "${INSTALLERS[@]}")
-
-    if ! "$SCRIPT_DIR/${UPLOAD_COMMAND[0]}" "${UPLOAD_COMMAND[@]:1}"; then
-        log ""
-        log "The installers are built, but not uploaded. To upload them without building again:"
-        log " $(printf ' %q' "${UPLOAD_COMMAND[@]}")"
-        exit 1
-    fi
-    RESULTS+=("Uploaded $RELEASE_PRODUCT $RELEASE_VERSION to Moonbase. Publish it there.")
-fi
+{
+    echo "BUNDLE_ID=$BUNDLE_ID"
+    echo "VERSION=$VERSION"
+    echo "PLUGIN_REPO=$PLUGIN_REPO"
+    echo "PLUGIN_COMMIT=$PLUGIN_COMMIT"
+    # Names only, so the output folder can be moved
+    printf 'INSTALLER=%s\n' "${INSTALLERS[@]##*/}"
+} > "$LAST_BUILD"
 
 echo ""
 echo "Built:"

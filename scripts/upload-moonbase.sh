@@ -34,18 +34,12 @@ require_moonbase_version "$VERSION"
 require_env MOONBASE_ENDPOINT MOONBASE_API_KEY
 require_moonbase_cli
 
-for installer in "$@"; do
-    [ -f "$installer" ] || die "Installer not found: $installer"
-    case "$installer" in
-        *.dmg|*.pkg)
-            [ "$(uname -s)" = Darwin ] ||
-                die "$(basename "$installer") can only be checked for notarization on a Mac, so upload it from one"
-            xcrun stapler validate "$installer" >/dev/null 2>&1 ||
-                die "$(basename "$installer") has no notarization ticket stapled, so it isn't released"
-            ;;
-    esac
-done
+require_installers "$@"
 
 log "Uploading $PRODUCT $VERSION to Moonbase..."
-moonbase_cli "${RELEASE[@]}" "$PRODUCT" "$VERSION" "$@" >&2
+if ! moonbase_cli "${RELEASE[@]}" "$PRODUCT" "$VERSION" "$@" >&2; then
+    [[ " ${RELEASE[*]} " == *" --add "* ]] ||
+        log "If Moonbase says this version already has a release, --add puts these installers into it."
+    exit 1
+fi
 log "Uploaded. Customers see it once it is published in Moonbase."

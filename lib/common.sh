@@ -9,6 +9,9 @@ WINDOWS_PLUGINS_DIR="${WINDOWS_PLUGINS_DIR:-$PACKAGING_DIR/input/Windows}"
 
 OUTPUT_DIR="${OUTPUT_DIR:-$PACKAGING_DIR/output}"
 
+# What build.sh last built, for upload.sh
+LAST_BUILD="$OUTPUT_DIR/last-build"
+
 # Working folders, safe to delete
 WORK_DIR="$PACKAGING_DIR/work"
 PAYLOAD_DIR="$WORK_DIR/payload"
@@ -269,34 +272,40 @@ fetch_installer() {
     echo "${found[0]}"
 }
 
-# The plugin repo's own workflow, which builds and checks every commit
+# The plugin repo's own workflows: one builds and checks every commit, one builds its web demo
 PLUGIN_CI_WORKFLOW="ci.yml"
+DEMO_CI_WORKFLOW="wasm.yml"
 PLUGIN_CI_CHECK_EVERY_SECONDS=30
 PLUGIN_CI_CHECKS=120
 
-# Prints "<run> <status> <conclusion> <url>" for <repo>'s newest CI run of <commit>
+# Prints "<run> <status> <conclusion> <url>" for <repo>'s newest <workflow> run of <commit>
 plugin_ci_run() {
-    gh_api "repos/{owner}/$1/actions/workflows/$PLUGIN_CI_WORKFLOW/runs?head_sha=$2&per_page=1" \
+    gh_api "repos/{owner}/$1/actions/workflows/$2/runs?head_sha=$3&per_page=1" \
         --jq '.workflow_runs[0] // empty | "\(.id) \(.status) \(.conclusion) \(.html_url)"'
 }
 
-# Downloads the build <repo>'s own CI made of its main, for each platform.
-# Sets MAC_PLUGINS_DIR, WINDOWS_PLUGINS_DIR and PLUGIN_DOWNLOAD_DIR
-fetch_plugin() {
-    local repo="$1" platform commit found run status conclusion url artifact
-    shift
-    require_gh
-    [[ "$repo" =~ ^[A-Za-z0-9._-]+$ ]] || die "not a repo name: $repo"
+require_repo_name() {
+    [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] || die "not a repo name: $1"
+}
 
-    commit="$(gh_api "repos/{owner}/$repo/commits/main" --jq .sha)" ||
-        die "couldn't find $repo's main branch on GitHub"
-    log "$repo main is at ${commit:0:12}"
+# Prints the commit <repo>'s main is at
+main_commit() {
+    require_gh
+    require_repo_name "$1"
+    gh_api "repos/{owner}/$1/commits/main" --jq .sha || die "couldn't find $1's main branch on GitHub"
+}
+
+# Prints <repo>'s <workflow> run of <commit>, waiting for it, and stops unless it passed
+passed_run() {
+    local repo="$1" workflow="$2" commit="$3" found run status conclusion url
+    require_gh
+    require_repo_name "$repo"
 
     for _ in $(seq "$PLUGIN_CI_CHECKS"); do
-        found="$(plugin_ci_run "$repo" "$commit")" ||
-            die "couldn't list $repo's CI runs. It needs a .github/workflows/$PLUGIN_CI_WORKFLOW, and gh needs access (gh auth login)"
+        found="$(plugin_ci_run "$repo" "$workflow" "$commit")" ||
+            die "couldn't list $repo's CI runs. It needs a .github/workflows/$workflow, and gh needs access (gh auth login)"
         [ -n "$found" ] ||
-            die "$repo's CI ($PLUGIN_CI_WORKFLOW) has no run of ${commit:0:12}. Start one from $repo: gh workflow run $PLUGIN_CI_WORKFLOW"
+            die "$repo's CI ($workflow) has no run of ${commit:0:12}. Start one from $repo: gh workflow run $workflow"
         read -r run status conclusion url <<< "$found"
         [ "$status" != completed ] || break
         log "Waiting for $repo's CI run $run..."
@@ -304,6 +313,17 @@ fetch_plugin() {
     done
     [ "$status" = completed ] || die "$repo's CI run $run is still going. Try again when it has finished"
     [ "$conclusion" = success ] || die "$repo's CI run $run didn't pass ($conclusion): $url"
+    echo "$run"
+}
+
+# Downloads the build <repo>'s own CI made of its main, for each platform.
+# Sets MAC_PLUGINS_DIR, WINDOWS_PLUGINS_DIR, PLUGIN_DOWNLOAD_DIR and PLUGIN_COMMIT
+fetch_plugin() {
+    local repo="$1" platform run artifact
+    shift
+    PLUGIN_COMMIT="$(main_commit "$repo")" || exit 1
+    log "$repo main is at ${PLUGIN_COMMIT:0:12}"
+    run="$(passed_run "$repo" "$PLUGIN_CI_WORKFLOW" "$PLUGIN_COMMIT")" || exit 1
 
     PLUGIN_DOWNLOAD_DIR="$(mktemp -d)"
     for platform in "$@"; do
@@ -361,6 +381,35 @@ read_windows_metadata() {
 require_moonbase_version() {
     [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
         die "Moonbase takes a version as MAJOR.MINOR.PATCH, like 1.2.0, not $1. Change it in the plugin's CMake"
+}
+
+# A Mac installer is uploaded only once notarized
+require_notarized() {
+    case "$1" in
+        *.dmg|*.pkg)
+            [ "$(uname -s)" = Darwin ] ||
+                die "$(basename "$1") can only be checked for notarization on a Mac, so upload it from one"
+            xcrun stapler validate "$1" >/dev/null 2>&1 ||
+                die "$(basename "$1") has no notarization ticket stapled, so it isn't released"
+            ;;
+    esac
+}
+
+# Each installer is there, and ready to upload
+require_installers() {
+    local installer
+    for installer in "$@"; do
+        [ -f "$installer" ] || die "Installer not found: $installer"
+        require_notarized "$installer"
+    done
+}
+
+# Exported, so upload.sh's stages don't each sign in again
+require_aws() {
+    [ -z "${AWS_SIGNED_IN:-}" ] || return 0
+    command -v aws >/dev/null || die "aws is required for S3 uploads: brew install awscli, then sign in"
+    aws sts get-caller-identity >/dev/null 2>&1 || die "aws isn't signed in, or its session has expired"
+    export AWS_SIGNED_IN=true
 }
 
 # The flags notarisation requires
